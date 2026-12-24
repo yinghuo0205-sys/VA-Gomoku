@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Testing</title>
+    <!-- 引入 Matter.js 2D 物理剛體引擎 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    <style>
+        /* 引入數碼科技感字體 */
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@900&family=VT323&display=swap');
+
+        :root {
+            --board-size: 15;
+            --bg-color: #e0bb85;
+            --line-color: #5c3a21;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1a252f;
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: #fff;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* 畫面切換器基底 */
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 5;
+        }
+
+        .screen.active {
+            display: flex;
+        }
+
+        /* ==================== 1. 開始畫面與相片選擇 ==================== */
+        #start-screen {
+            background: #2c3e50;
+            padding: 20px;
+            text-align: center;
+        }
+
+        #upload-panel {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 30px;
+            font-size: 0.85rem;
+            background: rgba(0,0,0,0.3);
+            padding: 16px;
+            border-radius: 12px;
+            max-width: 450px;
+            width: 90vw;
+            justify-content: space-between;
+        }
+
+        .upload-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            text-align: left;
+        }
+
+        .upload-group label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .upload-group img {
+            height: 1.2em;
+            width: auto;
+            object-fit: contain;
+        }
+
+        input[type="file"] {
+            font-size: 0.75rem;
+            width: 140px;
+        }
+
+        /* Start Game 按鈕 */
+        #start-game-btn {
+            padding: 16px 42px;
+            font-size: 1.4rem;
+            font-weight: bold;
+            background: linear-gradient(135deg, #27ae60, #2ecc71);
+            color: white;
+            border: none;
+            border-radius: 30px;
+            box-shadow: 0 6px 20px rgba(46, 204, 113, 0.4);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: none;
+        }
+
+        #start-game-btn.visible {
+            display: inline-block;
+            animation: pulse 1.8s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.06); }
+            100% { transform: scale(1); }
+        }
+
+        /* ==================== 2. 遊戲棋盤與頂部 HUD ==================== */
+        #game-screen {
+            background-color: #2c3e50;
+        }
+
+        #hud-container {
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        #hud-piece-preview {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background-size: cover;
+            background-position: center;
+            box-shadow: 0 0 10px rgba(255,255,255,0.5), inset 0 0 4px rgba(0,0,0,0.5);
+            transition: background-image 0.3s ease, transform 0.2s ease;
+        }
+
+        #board {
+            display: grid;
+            grid-template-columns: repeat(var(--board-size), 1fr);
+            grid-template-rows: repeat(var(--board-size), 1fr);
+            width: 92vw;
+            height: 92vw;
+            max-width: 480px;
+            max-height: 480px;
+            background-color: var(--bg-color);
+            border: 4px solid var(--line-color);
+            position: relative;
+            border-radius: 4px;
+            overflow: visible; 
+        }
+
+        #board-line-indicator {
+            position: absolute;
+            bottom: -5px;
+            left: 17.5%;
+            width: 65%;
+            height: 6px;
+            background-color: #e74c3c;
+            border-radius: 3px;
+            z-index: 3;
+            pointer-events: none;
+        }
+
+        .cell {
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .cell::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background-color: var(--line-color);
+            z-index: 1;
+        }
+
+        .cell::after {
+            content: '';
+            position: absolute;
+            left: 50%;
+            top: 0;
+            bottom: 0;
+            width: 1px;
+            background-color: var(--line-color);
+            z-index: 1;
+        }
+
+        .piece-container {
+            width: 92%;
+            height: 92%;
+            perspective: 1000px;
+            z-index: 2;
+            position: relative;
+            will-change: transform;
+            transform-origin: center center;
+        }
+
+        .piece {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            border-radius: 50%;
+        }
+
+        .piece.flipped {
+            transform: rotateY(180deg);
+        }
+
+        .face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            backface-visibility: hidden;
+            background-size: cover;
+            background-position: center;
+            box-shadow: inset 0 0 4px rgba(0,0,0,0.4), 0 2px 4px rgba(0,0,0,0.3);
+            image-rendering: -webkit-optimize-contrast;
+            image-rendering: high-quality;
+            transform: translateZ(0);
+        }
+
+        .front { transform: rotateY(0deg); }
+        .front.empty-front { background: transparent; box-shadow: none; }
+        .back { transform: rotateY(180deg); }
+
+        /* 白底黑數碼字體 Victory! 特效 */
+        #victory-banner {
+            position: fixed;
+            top: 42%;
+            left: 0;
+            width: 100vw;
+            text-align: center;
+            font-size: 5.5rem;
+            font-family: 'Orbitron', 'VT323', 'Courier New', monospace;
+            font-weight: 900;
+            color: #000000;
+            background-color: #ffffff;
+            padding: 12px 0;
+            box-shadow: 0 0 30px rgba(255, 255, 255, 0.9), 0 10px 25px rgba(0,0,0,0.6);
+            letter-spacing: 6px;
+            z-index: 10000;
+            pointer-events: none;
+            opacity: 0;
+            transform: translateX(-100vw);
+            transition: transform 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
+        }
+
+        #victory-banner.slide-in {
+            opacity: 1;
+            transform: translateX(0);
+        }
+
+        #victory-banner.slide-out {
+            opacity: 0;
+            transform: translateX(100vw);
+            transition: transform 0.5s ease-in, opacity 0.3s ease;
+        }
+
+        /* ==================== 3. 黑色打字終端機畫面 ==================== */
+        #terminal-screen {
+            background-color: #000;
+            color: #ffffff;
+            font-family: 'Courier New', Courier, monospace;
+            padding: 30px;
+            justify-content: center;
+            align-items: flex-start;
+        }
+
+        #terminal-text {
+            font-size: 1.1rem;
+            line-height: 1.7;
+            white-space: pre-wrap;
+            max-width: 600px;
+            width: 100%;
+        }
+
+        .cursor {
+            display: inline-block;
+            width: 10px;
+            height: 1.1rem;
+            background-color: #fff;
+            margin-left: 4px;
+            animation: blink 0.8s infinite;
+            vertical-align: middle;
+        }
+
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0; }
+        }
+
+        /* ==================== 4. Continue 選擇畫面 ==================== */
+        #continue-screen {
+            background-color: #000;
+            gap: 40px;
+        }
+
+        #continue-screen h2 {
+            font-size: 5rem;
+            color: #fff;
+            letter-spacing: 4px;
+            margin: 0;
+        }
+
+        .choice-container {
+            display: flex;
+            gap: 30px;
+        }
+
+        .btn-choice {
+            padding: 12px 42px;
+            font-size: 1.3rem;
+            font-weight: bold;
+            background: transparent;
+            color: #fff;
+            border: 2px solid #fff;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-choice:hover, .btn-choice:active {
+            background: #fff;
+            color: #000;
+            box-shadow: 0 0 15px rgba(255,255,255,0.8);
+        }
+
+        /* ==================== 5. 棋盤中央開門畫面 ==================== */
+        #door-screen {
+            background-color: #2c3e50;
+        }
+
+        .board-door-container {
+            display: grid;
+            grid-template-columns: repeat(var(--board-size), 1fr);
+            grid-template-rows: repeat(var(--board-size), 1fr);
+            width: 92vw;
+            height: 92vw;
+            max-width: 480px;
+            max-height: 480px;
+            background-color: var(--bg-color);
+            border: 4px solid var(--line-color);
+            position: relative;
+            border-radius: 4px;
+        }
+
+        .center-door-wrapper {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 45px;
+            height: 80px;
+            z-index: 10;
+            perspective: 600px;
+        }
+
+        .board-door-frame {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background-color: #ffffff;
+            border: 2.5px solid #2b180a;
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.9);
+            overflow: visible;
+        }
+
+        .board-door-leaf {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #7c4c23 0%, #523013 100%);
+            border: 1px solid #1f1005;
+            transform-origin: left center;
+            transition: transform 3.5s cubic-bezier(0.25, 1, 0.5, 1);
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            padding: 4px 3px;
+            gap: 4px;
+            box-shadow: inset 0 0 6px rgba(0,0,0,0.8);
+        }
+
+        .board-door-handle {
+            position: absolute;
+            right: 4px;
+            top: 50%;
+            width: 6px;
+            height: 2px;
+            background: #d4af37;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.6);
+        }
+
+        .board-door-panel {
+            flex: 1;
+            border: 1.5px solid #2e1708;
+            background: linear-gradient(135deg, #6e3e1a 0%, #3e2009 100%);
+            box-shadow: inset 1px 1px 3px rgba(0,0,0,0.8);
+        }
+
+        .door-screen-open .board-door-leaf {
+            transform: rotateY(-80deg);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 1. 開始畫面 -->
+    <div id="start-screen" class="screen active">
+        <button id="start-game-btn" onclick="startGameFlow()">Start Game</button>
+    </div>
+
+    <!-- 2. 遊戲棋盤畫面 -->
+    <div id="game-screen" class="screen">
+        <div id="hud-container">
+            <div id="hud-piece-preview"></div>
+        </div>
+        <div id="board">
+            <div id="board-line-indicator"></div>
+        </div>
+    </div>
+
+    <!-- Victory! 白底黑數碼字幕 -->
+    <div id="victory-banner">Victory!</div>
+
+    <!-- 3. 黑色電腦打字畫面 -->
+    <div id="terminal-screen" class="screen">
+        <div id="terminal-text"></div>
+    </div>
+
+    <!-- 4. Continue 選擇畫面 -->
+    <div id="continue-screen" class="screen">
+        <h2>Continue?</h2>
+        <div class="choice-container">
+            <button class="btn-choice" onclick="handleContinue(true)">Yes</button>
+            <button class="btn-choice" onclick="handleContinue(false)">Quit</button>
+        </div>
+    </div>
+
+    <!-- 5. 棋盤中央開門畫面 -->
+    <div id="door-screen" class="screen">
+        <div class="board-door-container" id="static-board-bg">
+            <div class="center-door-wrapper">
+                <div class="board-door-frame">
+                    <div class="board-door-leaf">
+                        <div class="board-door-panel"></div>
+                        <div class="board-door-panel"></div>
+                        <div class="board-door-handle"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 1. 圖片預設與配置 ====================
+        const IMAGES = {
+            WHITE_NORMAL: '五子棋的照片/白棋.jpeg',
+            WHITE_TRANSFORM: '五子棋的照片/白棋全勝.jpeg',
+            BLACK_NORMAL: '五子棋的照片/黑棋.jpeg',
+            BLACK_TRANSFORM: '五子棋的照片/黑棋全勝.jpeg'
+        };
+
+        const uploadedSet = new Set();
+        const startGameBtn = document.getElementById('start-game-btn');
+        const uploadPanel = document.getElementById('upload-panel');
+
+        function bindImageUpload(inputId, key) {
+            document.getElementById(inputId).addEventListener('change', function(e) {
+                const file = e.target.files[0];
+                if (file) {
+                    IMAGES[key] = URL.createObjectURL(file);
+                    uploadedSet.add(inputId);
+                    checkUploadStatus();
+                }
+            });
+        }
+
+        function checkUploadStatus() {
+            if (uploadedSet.size === 4) {
+                uploadPanel.style.display = 'none';
+                startGameBtn.classList.add('visible');
+            }
+        }
+
+        startGameBtn.classList.add('visible');
+
+        // 初始化門畫面的 15x15 靜態棋盤格
+        function initDoorBoard() {
+            const doorBoard = document.getElementById('static-board-bg');
+            const centerDoor = doorBoard.querySelector('.center-door-wrapper');
+            doorBoard.innerHTML = '';
+            doorBoard.appendChild(centerDoor);
+
+            for (let r = 0; r < 15; r++) {
+                for (let c = 0; c < 15; c++) {
+                    const cell = document.createElement('div');
+                    cell.classList.add('cell');
+                    doorBoard.appendChild(cell);
+                }
+            }
+        }
+        initDoorBoard();
+
+        // ==================== 2. 畫面切換邏輯 ====================
+        function showScreen(screenId) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            const target = document.getElementById(screenId);
+            if (target) target.classList.add('active');
+        }
+
+        // ==================== 3. 遊戲核心邏輯 ====================
+        const BOARD_SIZE = 15;
+        const PLAYER_BLACK = 1;
+        const PLAYER_WHITE = 2;
+
+        let boardState = [];
+        let currentPlayer = PLAYER_BLACK;
+        let isGameOver = false;
+        let pieceCount = 0;
+
+        let physicsEngine = null;
+        let physicsItems = [];
+
+        const boardElement = document.getElementById('board');
+        const hudPreview = document.getElementById('hud-piece-preview');
+        const victoryBanner = document.getElementById('victory-banner');
+
+        function startGameFlow() {
+            showScreen('game-screen');
+            initGame();
+        }
+
+        function updateHUD() {
+            const currentImg = (currentPlayer === PLAYER_BLACK) ? IMAGES.BLACK_NORMAL : IMAGES.WHITE_NORMAL;
+            hudPreview.style.backgroundImage = `url('${currentImg}')`;
+        }
+
+        function initGame() {
+            if (physicsEngine) {
+                Matter.World.clear(physicsEngine.world);
+                Matter.Engine.clear(physicsEngine);
+                physicsEngine = null;
+            }
+
+            boardElement.innerHTML = '<div id="board-line-indicator"></div>';
+            boardState = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(0));
+            currentPlayer = PLAYER_BLACK;
+            isGameOver = false;
+            pieceCount = 0;
+            physicsItems = [];
+
+            updateHUD();
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.classList.add('cell');
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+                    cell.addEventListener('click', handleCellClick);
+                    boardElement.appendChild(cell);
+                }
+            }
+        }
+
+        function handleCellClick(e) {
+            if (isGameOver) return;
+
+            const cell = e.currentTarget;
+            const r = parseInt(cell.dataset.row);
+            const c = parseInt(cell.dataset.col);
+
+            if (boardState[r][c] !== 0) return;
+
+            boardState[r][c] = currentPlayer;
+            pieceCount++;
+
+            renderPiece(cell, currentPlayer);
+
+            const isWin = checkWin(r, c, currentPlayer);
+
+            if (isWin) {
+                isGameOver = true;
+                flipEntireBoard(currentPlayer, r, c);
+            } else if (pieceCount === BOARD_SIZE * BOARD_SIZE) {
+                isGameOver = true;
+            } else {
+                currentPlayer = currentPlayer === PLAYER_BLACK ? PLAYER_WHITE : PLAYER_BLACK;
+                updateHUD();
+            }
+        }
+
+        function renderPiece(cell, player) {
+            const container = document.createElement('div');
+            container.classList.add('piece-container');
+
+            const piece = document.createElement('div');
+            piece.classList.add('piece');
+
+            const front = document.createElement('div');
+            front.classList.add('face', 'front');
+
+            const back = document.createElement('div');
+            back.classList.add('face', 'back');
+
+            if (player === PLAYER_BLACK) {
+                front.style.backgroundImage = `url('${IMAGES.BLACK_NORMAL}')`;
+            } else {
+                front.style.backgroundImage = `url('${IMAGES.WHITE_NORMAL}')`;
+            }
+
+            piece.appendChild(front);
+            piece.appendChild(back);
+            container.appendChild(piece);
+            cell.appendChild(container);
+        }
+
+        // ==================== 4. 勝利動態與 Victory! 字幕流程 ====================
+        function flipEntireBoard(winner, centerR, centerC) {
+            const targetImage = (winner === PLAYER_BLACK) ? IMAGES.BLACK_TRANSFORM : IMAGES.WHITE_TRANSFORM;
+            let maxDelay = 0;
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const index = r * BOARD_SIZE + c;
+                    const cell = boardElement.children[index + 1];
+                    if (!cell) continue;
+
+                    let pieceContainer = cell.querySelector('.piece-container');
+                    let piece = cell.querySelector('.piece');
+
+                    if (!pieceContainer) {
+                        pieceContainer = document.createElement('div');
+                        pieceContainer.classList.add('piece-container');
+
+                        piece = document.createElement('div');
+                        piece.classList.add('piece');
+
+                        const front = document.createElement('div');
+                        front.classList.add('face', 'front', 'empty-front');
+
+                        const back = document.createElement('div');
+                        back.classList.add('face', 'back');
+
+                        piece.appendChild(front);
+                        piece.appendChild(back);
+                        pieceContainer.appendChild(piece);
+                        cell.appendChild(pieceContainer);
+                    }
+
+                    const backFace = piece.querySelector('.back');
+                    backFace.style.backgroundImage = `url('${targetImage}')`;
+
+                    const distance = Math.hypot(r - centerR, c - centerC);
+                    const delay = distance * 55;
+                    if (delay > maxDelay) maxDelay = delay;
+
+                    setTimeout(() => {
+                        piece.classList.add('flipped');
+                    }, delay);
+                }
+            }
+
+            setTimeout(() => {
+                animateVictorySequence();
+            }, maxDelay + 900);
+        }
+
+        function animateVictorySequence() {
+            const centerR = 7;
+            const centerC = 7;
+            const centerIndex = centerR * BOARD_SIZE + centerC;
+            const centerCell = boardElement.children[centerIndex + 1];
+            const centerContainer = centerCell ? centerCell.querySelector('.piece-container') : null;
+
+            if (centerContainer) {
+                centerContainer.style.zIndex = '9999';
+                centerContainer.style.transition = 'transform 0.8s cubic-bezier(0.25, 1, 0.5, 1)';
+                
+                centerContainer.style.transform = 'scale(15) translateZ(0)';
+
+                setTimeout(() => {
+                    victoryBanner.className = 'slide-in';
+
+                    setTimeout(() => {
+                        victoryBanner.className = 'slide-out';
+
+                        setTimeout(() => {
+                            centerContainer.style.transform = 'scale(1) translateZ(0)';
+
+                            setTimeout(() => {
+                                centerContainer.style.zIndex = '2';
+                                centerContainer.style.transition = '';
+                                victoryBanner.className = '';
+                                startPhysicsSimulation();
+                            }, 850);
+
+                        }, 500);
+
+                    }, 1500);
+
+                }, 800);
+            } else {
+                startPhysicsSimulation();
+            }
+        }
+
+        // ==================== 5. 物理掉落與 10 秒計時器 ====================
+        function startPhysicsSimulation() {
+            const { Engine, World, Bodies, Body } = Matter;
+
+            physicsEngine = Engine.create();
+            physicsEngine.gravity.y = 1.3;
+
+            const boardRect = boardElement.getBoundingClientRect();
+            const cellSize = boardRect.width / BOARD_SIZE;
+            const radius = (cellSize / 2) * 0.92;
+
+            const floorWidth = boardRect.width * 0.65;
+            const floorX = boardRect.left + boardRect.width / 2;
+            const floorY = boardRect.bottom - 2;
+
+            const floor = Bodies.rectangle(floorX, floorY, floorWidth, 12, {
+                isStatic: true,
+                friction: 0.5,
+                restitution: 0
+            });
+            World.add(physicsEngine.world, floor);
+
+            physicsItems = [];
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const index = r * BOARD_SIZE + c;
+                    const cell = boardElement.children[index + 1];
+                    if (!cell) continue;
+                    
+                    const pieceContainer = cell.querySelector('.piece-container');
+                    if (!pieceContainer) continue;
+
+                    const rect = pieceContainer.getBoundingClientRect();
+                    const posX = rect.left + rect.width / 2 + (Math.random() - 0.5) * 3;
+                    const posY = rect.top + rect.height / 2;
+
+                    const body = Bodies.circle(posX, posY, radius, {
+                        isStatic: true,
+                        friction: 0.04,
+                        frictionStatic: 0.05,
+                        restitution: 0,
+                        density: 0.002
+                    });
+
+                    World.add(physicsEngine.world, body);
+
+                    physicsItems.push({
+                        body,
+                        element: pieceContainer,
+                        initialX: posX,
+                        initialY: posY
+                    });
+                }
+            }
+
+            function updatePhysicsDOM() {
+                if (!physicsEngine) return;
+
+                for (let item of physicsItems) {
+                    const { body, element, initialX, initialY } = item;
+                    const dx = body.position.x - initialX;
+                    const dy = body.position.y - initialY;
+                    const angle = body.angle;
+
+                    element.style.transform = `translate3d(${dx}px, ${dy}px, 0px) rotate(${angle}rad)`;
+
+                    if (body.position.y > boardRect.bottom + 60) {
+                        element.style.opacity = '0';
+                    }
+                }
+
+                Engine.update(physicsEngine, 1000 / 60);
+                requestAnimationFrame(updatePhysicsDOM);
+            }
+            requestAnimationFrame(updatePhysicsDOM);
+
+            physicsItems.forEach((item, i) => {
+                const dropDelay = Math.random() * 300 + (BOARD_SIZE * 20);
+                setTimeout(() => {
+                    Body.setStatic(item.body, false);
+                }, dropDelay);
+            });
+
+            setTimeout(() => {
+                startTerminalSequence();
+            }, 10000);
+        }
+
+        // ==================== 6. 黑色打字機與 Continue 流程 ====================
+        const terminalTextContent = 
+`[ TEST SUBJECT BATCH #8049: TERMINATED ]
+Status: 100% Mortality Rate
+Yield: 1 Unit of Human Gratification
+Action: Discard batch. Awaiting next cycle…`;
+
+        function startTerminalSequence() {
+            showScreen('terminal-screen');
+            const terminalContainer = document.getElementById('terminal-text');
+            terminalContainer.innerHTML = '';
+
+            let charIndex = 0;
+            const typingSpeed = 35;
+
+            const cursor = document.createElement('span');
+            cursor.className = 'cursor';
+
+            const textNode = document.createElement('span');
+            terminalContainer.appendChild(textNode);
+            terminalContainer.appendChild(cursor);
+
+            const timer = setInterval(() => {
+                if (charIndex < terminalTextContent.length) {
+                    textNode.textContent += terminalTextContent.charAt(charIndex);
+                    charIndex++;
+                } else {
+                    clearInterval(timer);
+                    setTimeout(() => {
+                        showScreen('continue-screen');
+                    }, 3000);
+                }
+            }, typingSpeed);
+        }
+
+        function handleContinue(choice) {
+            if (choice) {
+                // 保留固定相片，返回開始畫面並顯示 Start Game
+                startGameBtn.classList.add('visible');
+                showScreen('start-screen');
+            } else {
+                showScreen('door-screen');
+                const doorScreen = document.getElementById('door-screen');
+                doorScreen.classList.remove('door-screen-open');
+                setTimeout(() => {
+                    doorScreen.classList.add('door-screen-open');
+                }, 300);
+            }
+        }
+
+        // ==================== 7. 五子連珠演算法 ====================
+        function checkWin(r, c, player) {
+            const directions = [
+                [[0, 1], [0, -1]],  
+                [[1, 0], [-1, 0]],  
+                [[1, 1], [-1, -1]], 
+                [[1, -1], [-1, 1]]  
+            ];
+
+            for (let dir of directions) {
+                let count = 1;
+                for (let [dr, dc] of dir) {
+                    let nr = r + dr;
+                    let nc = c + dc;
+                    while (
+                        nr >= 0 && nr < BOARD_SIZE &&
+                        nc >= 0 && nc < BOARD_SIZE &&
+                        boardState[nr][nc] === player
+                    ) {
+                        count++;
+                        nr += dr;
+                        nc += dc;
+                    }
+                }
+                if (count >= 5) return true;
+            }
+            return false;
+        }
+    </script>
+</body>
+</html>
